@@ -1,198 +1,116 @@
-import httpStatus from "http-status";
+import bcrypt from "bcrypt";
 import { User } from "../models/user.model.js";
-import bcrypt from "bcrypt"
 import { Meeting } from "../models/meeting.model.js";
+import { Message } from "../models/message.model.js";
+import { Session } from "../models/session.model.js";
+import { OneTimeCode } from "../models/oneTimeCode.model.js";
+import { createSession, readToken } from "../middleware/auth.js";
+import { hashToken } from "../utils/tokens.js";
+import { normalizeRoomCode } from "../utils/roomCode.js";
 
-import crypto from "crypto"
+// Compared against when the account does not exist, so both failures take the same time.
+const DUMMY_HASH = bcrypt.hashSync("meetnest-placeholder-password", 10);
+const BAD_LOGIN = "Incorrect username or password. If you signed up with Google, use “Continue with Google”.";
+const CASE_INSENSITIVE = { locale: "en", strength: 2 };
 
+export const publicUser = (user) => ({ username: user.username, name: user.name || user.username });
 
-const login = async (req, res) => {
-
-    const { username, password } = req.body;
-
-    if (!username || !password) {
-        return res.status(400).json({ message: "Please Provide" })
-    }
-
-    try {
-        const user = await User.findOne({ username }).select("+password +token");
-        if (!user || !user.password) {
-            return res.status(httpStatus.NOT_FOUND).json({ message: "User Not Found" })
-        }
-
-
-        let isPasswordCorrect = await bcrypt.compare(password, user.password)
-
-        if (isPasswordCorrect) {
-            let token = crypto.randomBytes(20).toString("hex");
-
-            user.token = token;
-            await user.save();
-            return res.status(httpStatus.OK).json({ token: token })
-        } else {
-            return res.status(httpStatus.UNAUTHORIZED).json({ message: "Invalid Username or password" })
-        }
-
-    } catch (e) {
-        return res.status(500).json({ message: `Something went wrong ${e}` })
-    }
+// Exact match first; otherwise a case-insensitive match, but only when it is unambiguous
+// (older data may contain both "alice" and "Alice").
+export async function findByUsername(username, projection = "") {
+    const exact = await User.findOne({ username }).select(projection);
+    if (exact) return exact;
+    const matches = await User.find({ username }).collation(CASE_INSENSITIVE).select(projection).limit(2);
+    return matches.length === 1 ? matches[0] : null;
 }
 
+// Request bodies must be plain strings: objects such as {"$ne": null} are query operators.
+const str = (value) => (typeof value === "string" ? value : "");
 
-const register = async (req, res) => {
-  const { name, username, password } = req.body;
+export const login = async (req, res) => {
+    const username = str(req.body?.username).trim();
+    const password = str(req.body?.password);
+    if (!username || !password) return res.status(400).json({ message: "Enter your username and password." });
 
-  try {
-    if (!name?.trim() || !username?.trim() || !password || password.length < 6) {
-      return res.status(400).json({ message: "Name, username, and a password of at least 6 characters are required." });
+    const user = await findByUsername(username, "+password");
+    const correct = await bcrypt.compare(password, user?.password || DUMMY_HASH);
+    if (!user?.password || !correct) return res.status(401).json({ message: BAD_LOGIN });
+
+    // Link Google only after the password proves ownership of this account.
+    const linkCode = str(req.body?.linkCode);
+    if (linkCode) {
+        const link = await OneTimeCode.findOneAndDelete({ codeHash: hashToken(linkCode), type: "link", userId: user._id, expiresAt: { $gt: new Date() } });
+        if (link) await User.updateOne({ _id: user._id }, { googleId: link.googleId, email: link.email });
     }
 
-    const existingUser = await User.findOne({ username });
-
-    if (existingUser) {
-      return res.status(httpStatus.CONFLICT).json({ message: "User already exists" });
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    const newUser = new User({
-        name: name.trim(),
-        username: username,
-        password: hashedPassword
-    });
-
-    await newUser.save();
-
-    res.status(httpStatus.CREATED).json({ message: "User Registered" })
-
-  } catch(e) {
-    res.status(500).json({ message: "Unable to register right now." })
-  }
-
+    res.json({ token: await createSession(user), user: publicUser(user) });
 };
 
-const getUserHistory = async (req, res) => {
-    //const { token } = req.query;
-    const token = req.headers.authorization;
+export const register = async (req, res) => {
+    const name = str(req.body?.name).trim();
+    const username = str(req.body?.username).trim();
+    const password = str(req.body?.password);
+
+    if (!name || !username || password.length < 6) {
+        return res.status(400).json({ message: "Name, username, and a password of at least 6 characters are required." });
+    }
+    if (name.length > 80 || username.length > 254) return res.status(400).json({ message: "That name or username is too long." });
+    if (Buffer.byteLength(password) > 72) return res.status(400).json({ message: "Use a password of 72 characters or fewer." });
+
+    const taken = { message: "That username is already registered. Try signing in instead." };
+    if (await User.exists({ username }).collation(CASE_INSENSITIVE)) return res.status(409).json(taken);
 
     try {
-        const user = await User.findOne({ token }).select("+token");
-        if (!user) return res.json([]);
-
-        const meetings = await Meeting.find({ user_id: user.username });
-        res.json({meetings});
-    } catch (e) {
-        res.json([]);
-    }
-};
-
-
-const addToHistory = async (req, res) => {
-    const { token, meeting_code } = req.body;
-
-    try {
-        const user = await User.findOne({ token }).select("+token");
-        if (!user) return res.status(401).json({ message: "Unauthorized" });
-
-        const alreadyRecorded = await Meeting.exists({ user_id: user.username, meetingCode: meeting_code });
-        if (alreadyRecorded) return res.status(httpStatus.OK).json({ message: "Meeting already recorded" });
-
-        const newMeeting = new Meeting({
-            user_id: user.username,
-            meetingCode: meeting_code
-        });
-
-        await newMeeting.save();
-        res.status(httpStatus.CREATED).json({ message: "Added code to history" });
-    } catch (e) {
-        res.json({ message: "Error saving history" });
-    }
-};
-
-const googleStart = (req, res) => {
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    if (!clientId || !process.env.GOOGLE_CLIENT_SECRET) {
-        return res.redirect(`${frontendUrl}/auth?error=google_not_configured`);
-    }
-
-    const state = crypto.randomBytes(32).toString("hex");
-    const backendUrl = process.env.BACKEND_URL || `http://localhost:${process.env.PORT || 8000}`;
-    const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${backendUrl}/api/v1/users/google/callback`;
-    res.cookie("google_oauth_state", state, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        maxAge: 5 * 60 * 1000,
-        path: "/api/v1/users/google/callback"
-    });
-
-    const authorizeUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-    authorizeUrl.search = new URLSearchParams({
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        response_type: "code",
-        scope: "openid email profile",
-        state,
-        prompt: "select_account"
-    }).toString();
-    return res.redirect(authorizeUrl.toString());
-};
-
-const googleCallback = async (req, res) => {
-    const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
-    const fail = (reason = "google_failed") => res.redirect(`${frontendUrl}/auth?error=${reason}`);
-    const cookieState = req.headers.cookie?.split(";")
-        .map(part => part.trim())
-        .find(part => part.startsWith("google_oauth_state="))
-        ?.slice("google_oauth_state=".length);
-    res.clearCookie("google_oauth_state", { path: "/api/v1/users/google/callback" });
-
-    if (!req.query.code || !req.query.state || !cookieState || req.query.state !== decodeURIComponent(cookieState)) {
-        return fail("google_state_invalid");
-    }
-
-    try {
-        const backendUrl = process.env.BACKEND_URL || `http://localhost:${process.env.PORT || 8000}`;
-        const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${backendUrl}/api/v1/users/google/callback`;
-        const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams({
-                code: req.query.code,
-                client_id: process.env.GOOGLE_CLIENT_ID,
-                client_secret: process.env.GOOGLE_CLIENT_SECRET,
-                redirect_uri: redirectUri,
-                grant_type: "authorization_code"
-            })
-        });
-        if (!tokenResponse.ok) return fail();
-        const googleTokens = await tokenResponse.json();
-        const profileResponse = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-            headers: { Authorization: `Bearer ${googleTokens.access_token}` }
-        });
-        if (!profileResponse.ok) return fail();
-        const profile = await profileResponse.json();
-        if (!profile.email || profile.email_verified !== true) return fail("google_email_unverified");
-
-        let user = await User.findOne({ $or: [{ googleId: profile.sub }, { email: profile.email }, { username: profile.email }] });
-        if (!user) {
-            user = new User({ username: profile.email, email: profile.email, name: profile.name || profile.email, googleId: profile.sub });
-        } else {
-            user.email ||= profile.email;
-            user.name ||= profile.name || profile.email;
-            user.googleId ||= profile.sub;
-        }
-        const token = crypto.randomBytes(32).toString("hex");
-        user.token = token;
-        await user.save();
-        return res.redirect(`${frontendUrl}/auth#token=${encodeURIComponent(token)}`);
+        const user = await User.create({ name, username, password: await bcrypt.hash(password, 10) });
+        res.status(201).json({ message: "User Registered", token: await createSession(user), user: publicUser(user) });
     } catch (error) {
-        console.error("Google sign-in failed:", error.message);
-        return fail();
+        if (error?.code === 11000) return res.status(409).json(taken);
+        throw error;
     }
 };
 
+export const me = (req, res) => res.json({ user: publicUser(req.user) });
 
+export const logout = async (req, res) => {
+    await Session.deleteOne({ tokenHash: hashToken(readToken(req)) });
+    res.status(204).end();
+};
 
-export { login, register, getUserHistory, addToHistory, googleStart, googleCallback }
+export const getUserHistory = async (req, res) => {
+    const meetings = await Meeting.find({ user_id: req.user.username }).sort({ date: -1 }).limit(100).lean();
+    const counts = await Message.aggregate([
+        { $match: { sessionId: { $in: meetings.map(m => m.sessionId).filter(Boolean) } } },
+        { $group: { _id: "$sessionId", count: { $sum: 1 } } }
+    ]);
+    const bySession = new Map(counts.map(c => [c._id, c.count]));
+    res.json({
+        meetings: meetings.map(m => ({
+            _id: m._id,
+            // Older records stored the whole meeting URL.
+            meetingCode: normalizeRoomCode(m.meetingCode) || m.meetingCode,
+            date: m.date,
+            messageCount: bySession.get(m.sessionId) || 0
+        }))
+    });
+};
+
+export const getMeetingMessages = async (req, res) => {
+    const meeting = /^[a-f0-9]{24}$/i.test(req.params.id)
+        ? await Meeting.findOne({ _id: req.params.id, user_id: req.user.username }).lean()
+        : null;
+    if (!meeting) return res.status(404).json({ message: "Meeting not found." });
+    const messages = meeting.sessionId
+        ? await Message.find({ sessionId: meeting.sessionId }).sort({ createdAt: 1 }).limit(500).lean()
+        : [];
+    res.json({ messages: messages.map(m => ({ id: m._id, sender: m.sender, text: m.text, at: m.createdAt })) });
+};
+
+export const addToHistory = async (req, res) => {
+    const code = normalizeRoomCode(req.body?.meeting_code);
+    if (!code) return res.status(400).json({ message: "A valid meeting code is required." });
+    if (await Meeting.exists({ user_id: req.user.username, meetingCode: code })) {
+        return res.json({ message: "Meeting already recorded" });
+    }
+    await Meeting.create({ user_id: req.user.username, meetingCode: code });
+    res.status(201).json({ message: "Added code to history" });
+};

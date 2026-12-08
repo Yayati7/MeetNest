@@ -1,29 +1,66 @@
-name: Deploy MeetNest
+name: Test and deploy MeetNest
 
 on:
   push:
     branches: [ main ]
+  pull_request:
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Backend tests
+        working-directory: backend
+        run: npm ci && npm test
+      - name: Frontend tests and build
+        working-directory: frontend
+        env:
+          CI: true
+          GENERATE_SOURCEMAP: false
+          # Leave the variable unset when nginx serves the app and API from one domain.
+          REACT_APP_SERVER_URL: ${{ vars.REACT_APP_SERVER_URL }}
+        run: npm ci && npm test -- --watchAll=false && npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-build
+          path: frontend/build
+
   deploy:
+    needs: test
+    if: github.event_name == 'push'
     runs-on: self-hosted
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-build
+          path: frontend-dist
+
       - name: Backend install & restart
         run: |
+          node -e 'const [a,b]=process.versions.node.split(".").map(Number); if (a<20||(a===20&&b<19)) { console.error("Node 20.19+ is required"); process.exit(1) }'
           cd backend
-          npm install
-          pm2 restart meetnest-backend || pm2 start src/app.js --name meetnest-backend
+          npm ci --omit=dev
+          if [ -f /etc/meetnest.env ]; then export ENV_FILE=/etc/meetnest.env; fi
+          pm2 restart meetnest-backend --update-env || pm2 start src/app.js --name meetnest-backend
           pm2 save
-
-      # ❌ FRONTEND BUILD STEP REMOVED (build is done locally and committed)
 
       - name: Deploy frontend to nginx
         run: |
+          test -f frontend-dist/index.html
           sudo rm -rf /var/www/meetnest/*
-          sudo cp -r frontend/build/* /var/www/meetnest/
+          sudo cp -r frontend-dist/* /var/www/meetnest/
           sudo chown -R www-data:www-data /var/www/meetnest
           sudo systemctl reload nginx

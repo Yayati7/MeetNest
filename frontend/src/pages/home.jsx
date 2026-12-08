@@ -1,23 +1,21 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useContext, useEffect, useRef, useState } from 'react'
+import { AuthContext } from '../contexts/AuthContext'
+import JoinForm from '../components/JoinForm'
+import { createRoomCode } from '../utils/roomCode'
 import withAuth from '../utils/withAuth'
 import { useNavigate } from 'react-router-dom'
 import "../App.css";
-import { Button, TextField } from '@mui/material';
+import { Button } from '@mui/material';
 
 function HomeComponent() {
 
     let navigate = useNavigate();
-    const [meetingCode, setMeetingCode] = useState("");
+    const { user, logout } = useContext(AuthContext);
     const [now, setNow] = useState(() => new Date());
 
     const joinSectionRef = useRef(null);
 
-    const handleJoinVideoCall = async (event) => {
-        event.preventDefault();
-        const code = meetingCode.trim();
-        if (!code) return;
-        navigate(`/${encodeURIComponent(code)}`);
-    };
+    const startMeeting = () => navigate(`/${createRoomCode()}`);
 
     const handleJoinClick = () => {
         joinSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -51,12 +49,7 @@ function HomeComponent() {
                     <h2>MeetNest</h2>
                 </div>
 
-                <Button
-                    onClick={() => {
-                        localStorage.removeItem("token")
-                        navigate("/")
-                    }}
-                >
+                <Button onClick={() => { logout(); navigate("/") }}>
                     Sign Out
                 </Button>
             </header>
@@ -75,7 +68,7 @@ function HomeComponent() {
                 <main className="homeMain">
 
                     <div className="homeWelcome">
-                        <span className="eyebrow">MAKE ROOM FOR A GOOD CONVERSATION</span>
+                        <span className="eyebrow">{user ? `WELCOME, ${user.name.toUpperCase()}` : "MAKE ROOM FOR A GOOD CONVERSATION"}</span>
                         <h1>Your next great<br className="welcomeBreak" /> conversation starts here.</h1>
                     </div>
 
@@ -88,6 +81,12 @@ function HomeComponent() {
 
                     {/* ACTION BOXES */}
                     <div className="actionGrid">
+                    <button type="button" className="actionCard create animate-in" onClick={startMeeting}>
+                        <div className="icon">＋</div>
+                        <h3>New Meeting</h3>
+                        <p>Start a room and share the link</p>
+                    </button>
+
                     <button type="button" className="actionCard join animate-in" onClick={handleJoinClick}>
                         <div className="icon">📹</div>
                         <h3>Join Meeting</h3>
@@ -109,41 +108,15 @@ function HomeComponent() {
         
 
                     {/* JOIN SECTION (HIDDEN BELOW) */}
-                   <div ref={joinSectionRef} className="joinSection">
+                    <div ref={joinSectionRef} className="joinSection">
                         <div className="joinCard">
-
                             <div className="joinLeft">
-                            <h2>Join a meeting</h2>
-                            <p className="subtitle">
-                                Enter a code and join instantly
-                            </p>
-                            
-
-                            <form className="joinBox" onSubmit={handleJoinVideoCall}>
-                                <TextField
-                                onChange={e => setMeetingCode(e.target.value)}
-                                value={meetingCode}
-                                label="Meeting Code"
-                                variant="outlined"
-                                fullWidth
-                                required
-                                inputProps={{ "aria-label": "Meeting code" }}
-                                />
-                                <Button
-                                variant="contained"
-                                type="submit"
-                                >
-                                Join
-                                </Button>
-                            </form>
-
+                                <h2>Join a meeting</h2>
+                                <p className="subtitle">Enter a code or paste an invite link</p>
+                                <JoinForm />
                             </div>
-                            
-
-
                         </div>
                     </div>
-
 
                 </main>
             </div>

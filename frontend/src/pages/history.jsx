@@ -1,81 +1,101 @@
-import React, { useContext, useEffect, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useState } from 'react'
 import withAuth from '../utils/withAuth'
 import { AuthContext } from '../contexts/AuthContext'
 import { useNavigate } from 'react-router-dom'
 import "../App.css";
+import { errorMessage } from '../utils/api'
+import { normalizeRoomCode } from '../utils/roomCode'
 
 import HomeIcon from '@mui/icons-material/Home'
 
-function History() {
+const formatDate = (value) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Date unavailable";
+  return date.toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+};
 
-  const { getHistoryOfUser } = useContext(AuthContext);
-  const [meetings, setMeetings] = useState([]);
-  const [loading, setLoading] = useState(true);
+function MeetingCard({ meeting }) {
+  const { authedGet } = useContext(AuthContext);
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [chat, setChat] = useState(null);
+  const [error, setError] = useState("");
+  const code = normalizeRoomCode(meeting.meetingCode);
+
+  const toggleChat = async () => {
+    setOpen(!open);
+    if (open || chat) return;
+    setError("");
+    try {
+      setChat((await authedGet(`/users/history/${meeting._id}/messages`)).messages);
+    } catch (e) {
+      setError(errorMessage(e, "Couldn’t load this chat."));
+    }
+  };
+
+  return (
+    <article className="historyCard">
+      <p className="historyCode">Code: <span>{meeting.meetingCode}</span></p>
+      <p className="historyDate">{formatDate(meeting.date)}</p>
+      <div className="historyActions">
+        {meeting.messageCount > 0 && <button type="button" aria-expanded={open} onClick={toggleChat}>{open ? "Hide chat" : `View chat (${meeting.messageCount})`}</button>}
+        {code && <button type="button" onClick={() => navigate(`/${encodeURIComponent(code)}`)}>Rejoin</button>}
+      </div>
+      {open && (
+        <div className="historyChat">
+          {error && <p role="alert">{error}</p>}
+          {!error && !chat && <p>Loading chat…</p>}
+          {chat?.map(m => <p key={m.id}><strong>{m.sender}</strong> <time>{formatDate(m.at)}</time><br />{m.text}</p>)}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function History() {
+  const { authedGet } = useContext(AuthContext);
+  const [meetings, setMeetings] = useState(null);
+  const [error, setError] = useState("");
   const routeTo = useNavigate();
 
-  useEffect(() => {
-    const fetchHistory = async () => {
-      try {
-        const history = await getHistoryOfUser();
-        setMeetings(history?.meetings || history || []);
-      } catch {
-        setMeetings([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchHistory();
-  }, [getHistoryOfUser]);
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      setMeetings((await authedGet("/users/history")).meetings);
+    } catch (e) {
+      setError(errorMessage(e, "Couldn’t load your history."));
+    }
+  }, [authedGet]);
 
-  let formatDate = (dateString) => {
-    const date = new Date(dateString);
-    if (Number.isNaN(date.getTime())) return "Date unavailable";
-    const day = date.getDate().toString().padStart(2, "0");
-    const month = (date.getMonth() + 1).toString().padStart(2, "0");
-    const year = date.getFullYear();
-    return `${day}/${month}/${year}`;
-  };
+  useEffect(() => { load(); }, [load]);
 
   return (
     <div className="historyRoot">
 
-      {/* TOP BAR */}
-        <header className="historyNav">
-        <button type="button"
-            className="historyBack"
-            onClick={() => routeTo("/home")}
-        >
-            <HomeIcon />
-            <span>Back to Home</span>
+      <header className="historyNav">
+        <button type="button" className="historyBack" onClick={() => routeTo("/home")}>
+          <HomeIcon />
+          <span>Back to Home</span>
         </button>
-
         <h2 className="historyTitle">Meeting History</h2>
-        </header>
+      </header>
 
-
-      {/* CONTENT */}
       <div className="historyContent">
-
-        {loading ? (
-          <div className="historyEmpty"><p>Loading your meetings…</p></div>
-        ) : meetings.length !== 0 ? (
-            meetings.map((e, i) => (
-            <div className="historyCard" key={e._id || `${e.meetingCode}-${e.date}-${i}`}>
-              <p className="historyCode">
-                Code: <span>{e.meetingCode}</span>
-              </p>
-              <p className="historyDate">
-                Date: {formatDate(e.date)}
-              </p>
-            </div>
-          ))
+        {error ? (
+          <div className="historyEmpty" role="alert"><p>{error}</p><button type="button" className="retryButton" onClick={load}>Try again</button></div>
+        ) : !meetings ? (
+          <>
+            <span className="srOnly" role="status">Loading your meetings…</span>
+            {[0, 1, 2].map(i => <div key={i} className="historyCard skeleton" aria-hidden="true" />)}
+          </>
+        ) : meetings.length ? (
+          meetings.map(meeting => <MeetingCard key={meeting._id} meeting={meeting} />)
         ) : (
           <div className="historyEmpty">
             <p>No meetings yet</p>
-            <span>Your past meetings will appear here</span>
+            <span>Meetings you join while signed in will appear here</span>
           </div>
         )}
-
       </div>
     </div>
   )

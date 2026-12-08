@@ -1,98 +1,77 @@
-import axios from "axios";
-import httpStatus from "http-status";
-import { createContext, useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
-import server from "../utils/environment";
-
+import { createContext, useCallback, useEffect, useMemo, useState } from "react";
+import { client, withToken } from "../utils/api";
 
 export const AuthContext = createContext({});
 
-const client = axios.create({
-    baseURL: `${server}/api/v1/users`
-})
-
-
 export const AuthProvider = ({ children }) => {
-    const router = useNavigate();
+    // A stored token renders signed-in pages immediately; it is verified in the background.
+    const [token, setToken] = useState(() => localStorage.getItem("token"));
+    const [user, setUser] = useState(null);
+
+    const signIn = useCallback(({ token: next, user: nextUser }) => {
+        localStorage.setItem("token", next);
+        setToken(next);
+        setUser(nextUser);
+    }, []);
+
+    const clearSession = useCallback(() => {
+        localStorage.removeItem("token");
+        setToken(null);
+        setUser(null);
+    }, []);
+
+    useEffect(() => {
+        if (!token || user) return undefined;
+        let active = true;
+        client.get("/users/me", withToken(token))
+            .then(res => active && setUser(res.data.user))
+            // Only a real rejection signs the user out; a network blip does not.
+            .catch(error => active && error.response?.status === 401 && clearSession());
+        return () => { active = false; };
+    }, [token, user, clearSession]);
+
+    // Keep tabs in step when another one signs in or out.
+    useEffect(() => {
+        const sync = (event) => {
+            if (event.key !== "token") return;
+            setToken(event.newValue);
+            setUser(null);
+        };
+        window.addEventListener("storage", sync);
+        return () => window.removeEventListener("storage", sync);
+    }, []);
+
+    const handleLogin = useCallback(async (username, password, linkCode) => {
+        const res = await client.post("/users/login", { username, password, linkCode });
+        signIn(res.data);
+    }, [signIn]);
 
     const handleRegister = useCallback(async (name, username, password) => {
+        const res = await client.post("/users/register", { name, username, password });
+        signIn(res.data);
+    }, [signIn]);
+
+    const handleGoogleExchange = useCallback(async (code, nonce) => {
+        const res = await client.post("/users/google/exchange", { code, nonce });
+        signIn(res.data);
+    }, [signIn]);
+
+    const logout = useCallback(() => {
+        if (token) client.post("/users/logout", null, withToken(token)).catch(() => {});
+        clearSession();
+    }, [token, clearSession]);
+
+    const authedGet = useCallback(async (path) => {
         try {
-            let request = await client.post("/register", {
-                name: name,
-                username: username,
-                password: password
-            })
-
-
-            if (request.status === httpStatus.CREATED) {
-                return request.data.message;
-            }
-        } catch (err) {
-            throw err;
+            return (await client.get(path, withToken(token))).data;
+        } catch (error) {
+            if (error.response?.status === 401) clearSession();
+            throw error;
         }
-    }, []);
+    }, [token, clearSession]);
 
-    const handleLogin = useCallback(async (username, password) => {
-        try {
-            let request = await client.post("/login", {
-                username: username,
-                password: password
-            });
+    const data = useMemo(() => ({ token, user, handleLogin, handleRegister, handleGoogleExchange, logout, authedGet }),
+        [token, user, handleLogin, handleRegister, handleGoogleExchange, logout, authedGet]);
 
-            if (request.status === httpStatus.OK) {
-                localStorage.setItem("token", request.data.token);
-                router("/home")
-            }
-        } catch (err) {
-            throw err;
-        }
-    }, [router]);
-
-    const handleGoogleLogin = useCallback((token) => {
-        localStorage.setItem("token", token);
-        router("/home", { replace: true });
-    }, [router]);
-
-    const getHistoryOfUser = useCallback(async () => {
-        try {
-            const token = localStorage.getItem("token");
-
-            let request = await client.get("/history", {
-                headers: {
-                    Authorization: token
-                }
-            });
-
-            return request.data;
-        } catch (err) {
-            console.error("Error fetching history:", err);
-            return { meetings: [] };
-        }
-    }, []);
-
-
-
-    const addToUserHistory = useCallback(async (meetingCode) => {
-        try {
-            let request = await client.post("/add_to_activity", {
-                token: localStorage.getItem("token"),
-                meeting_code: meetingCode
-            });
-            return request
-        } catch (e) {
-            throw e;
-        }
-    }, []);
-
-
-    const data = useMemo(() => ({
-        addToUserHistory, getHistoryOfUser, handleRegister, handleLogin, handleGoogleLogin
-    }), [addToUserHistory, getHistoryOfUser, handleRegister, handleLogin, handleGoogleLogin]);
-
-    return (
-        <AuthContext.Provider value={data}>
-            {children}
-        </AuthContext.Provider>
-    )
-
-}
+    return <AuthContext.Provider value={data}>{children}</AuthContext.Provider>;
+};

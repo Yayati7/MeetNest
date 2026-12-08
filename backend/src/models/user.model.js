@@ -5,8 +5,7 @@ const userScheme = new Schema({
   password: { type: String, default: null, select: false },
   name: { type: String, default: "" },
   email: { type: String, sparse: true, unique: true },
-  googleId: { type: String, sparse: true, unique: true },
-  token: { type: String, select: false }
+  googleId: { type: String, sparse: true, unique: true }
 });
 
 const User = mongoose.model("User", userScheme);

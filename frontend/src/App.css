@@ -80,7 +80,7 @@ a { color: inherit; }
 .homeSidebar p:hover { color: white; background: rgba(255,255,255,.06); }
 .homeSidebar p.active { color: #ffc183; background: rgba(255,152,57,.13); }
 .homeMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 27px; max-width: 1420px; margin: 0 auto; padding: clamp(24px, 4vw, 54px); }
-.timeCard { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 220px; padding: clamp(26px, 4vw, 46px); overflow: hidden; border: 1px solid rgba(255,255,255,.14); border-radius: var(--radius); background: linear-gradient(105deg, rgba(16,25,41,.94), rgba(16,25,41,.64)), url("../public/time-card.jpg") center 48%/cover; box-shadow: 0 20px 60px rgba(0,0,0,.18); }
+.timeCard { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 220px; padding: clamp(26px, 4vw, 46px); overflow: hidden; border: 1px solid rgba(255,255,255,.14); border-radius: var(--radius); background: linear-gradient(105deg, rgba(16,25,41,.94), rgba(16,25,41,.64)), url("./assets/time-card.jpg") center 48%/cover; box-shadow: 0 20px 60px rgba(0,0,0,.18); }
 .timeCard::after { position: absolute; top: -100px; right: 7%; width: 300px; height: 300px; border: 1px solid rgba(255,255,255,.1); border-radius: 50%; content: ""; box-shadow: 0 0 0 32px rgba(255,255,255,.025), 0 0 0 64px rgba(255,255,255,.02); }
 .timeCard h1 { position: relative; z-index: 1; margin: 0 0 8px; font-size: clamp(2.7rem, 6vw, 4.6rem); line-height: 1; font-weight: 650; letter-spacing: -.06em; font-variant-numeric: tabular-nums; }
 .timeCard .date { position: relative; z-index: 1; color: #c4cddd; font-size: 1rem; }
@@ -291,13 +291,7 @@ a { color: inherit; }
 .previewCameraIcon { color: #a9b6ff; }
 .lobbyNameInput .Mui-focused .MuiOutlinedInput-notchedOutline,
 .joinBox .Mui-focused .MuiOutlinedInput-notchedOutline { border-color: #a9b6ff !important; }
-.meetingMark { color: #10162c !important; background: #aebaff !important; }
-.avatar { color: #10162c !important; background: #b8c2ff !important; }
 .navIcon, .authBrand img, .lobbyBrand img { filter: hue-rotate(145deg) saturate(.92) brightness(1.12); }
-.me .messageBubble { border-color: rgba(169,182,255,.2); background: #30375b; }
-.chattingArea button { color: #10162c; background: #a9b6ff; }
-.buttonContainers button:nth-child(2) { background: #e45b73; }
-.buttonContainers button:nth-child(2):hover { background: #f06b82; }
 
 /* Small, compositor-friendly page and control motion. */
 @keyframes meetnest-page-enter {
@@ -313,7 +307,7 @@ a { color: inherit; }
 button, a, [role="button"] { transition-timing-function: cubic-bezier(.2,.7,.2,1); }
 .navlist a, .navTextButton, .navlist .navSignIn, .actionCard, .historyCard,
 .homeSidebar button, .googleButton, .authSubmit, .primaryAction,
-.connectBtn.MuiButton-root, .lobbyBack, .buttonContainers button {
+.connectBtn.MuiButton-root, .lobbyBack {
   transition-duration: .18s;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -321,4 +315,45 @@ button, a, [role="button"] { transition-timing-function: cubic-bezier(.2,.7,.2,1
   .authStory, .authPanel, .homeMain, .lobbyMain, .historyContent {
     animation: none;
   }
+}
+
+/* Authentication fields */
+.fieldError { color: #ffb7b7; font-weight: 400; }
+.authForm input[aria-invalid="true"] { border-color: #e5687e; }
+.passwordField { display: flex; flex-direction: column; gap: 7px; color: #cbd0d6; font-size: .78rem; font-weight: 530; }
+.passwordField > div { position: relative; }
+.passwordField input { padding-right: 62px; }
+.passwordField button { position: absolute; top: 50%; right: 6px; padding: 7px 9px; color: #b8c2ff; border: 0; border-radius: 7px; background: none; font-size: .74rem; cursor: pointer; transform: translateY(-50%); }
+.passwordField button:hover { background: rgba(169,182,255,.1); }
+.buttonSpinner { width: 15px; height: 15px; margin-right: 10px; border: 2px solid rgba(16,22,44,.25); border-top-color: #10162c; border-radius: 50%; animation: lobbySpin .75s linear infinite; }
+.authSubmit .buttonSpinner + * { margin-left: auto; }
+.googleButton:disabled { opacity: .65; cursor: wait; }
+
+/* Lobby */
+.previewControls { position: absolute; z-index: 3; bottom: 14px; left: 50%; display: flex; gap: 12px; transform: translateX(-50%); }
+.lobbyError { margin-bottom: 12px; }
+.lobbyError button { padding: 0; color: #fff; border: 0; background: none; font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* Dashboard, landing and history */
+.actionCard.create .icon { background: rgba(169,182,255,.22); }
+.actionGrid { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)) !important; }
+.heroJoin { max-width: 430px; margin-top: 18px; text-align: left; animation: meetnest-page-enter .2s ease both; }
+.heroJoin .joinBox { display: flex; align-items: flex-start; gap: 10px; }
+.heroJoin .MuiInputBase-root, .heroJoin .MuiInputLabel-root { color: #e8ebff; }
+.heroJoin .MuiOutlinedInput-notchedOutline { border-color: rgba(206,216,255,.28); }
+.heroJoin button { min-height: 56px; }
+.joinBox .MuiFormHelperText-root.Mui-error { color: #ffb7b7; }
+.historyActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.historyActions button, .retryButton { padding: 7px 13px; color: #dfe3ff; border: 1px solid rgba(169,182,255,.28); border-radius: 9px; background: rgba(169,182,255,.08); cursor: pointer; }
+.historyActions button:hover, .retryButton:hover { background: rgba(169,182,255,.18); }
+.historyChat { max-height: 260px; margin-top: 12px; overflow-y: auto; color: #dfe3f5; font-size: .84rem; text-align: left; overflow-wrap: anywhere; }
+.historyChat p { margin-bottom: 10px; }
+.historyChat time { color: #8f98b5; font-size: .72rem; }
+.skeleton { min-height: 96px; animation: pulse 1.2s ease-in-out infinite alternate; }
+.pageLoading { display: grid; min-height: 100vh; place-items: center; background: #090d18; }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@keyframes pulse { from { opacity: .35; } to { opacity: .8; } }
+button:focus-visible, a:focus-visible { outline: 2px solid #a9b6ff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .skeleton, .heroJoin, .buttonSpinner { animation: none; }
 }
